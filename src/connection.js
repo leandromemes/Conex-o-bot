@@ -1,24 +1,10 @@
 /**
- * Script de
- * inicialização do bot.
- *
- * Este script é
- * responsável por
- * iniciar a conexão
- * com o WhatsApp.
- *
- * Não é recomendado alterar
- * este arquivo,
- * a menos que você saiba
- * o que está fazendo.
- *
- * @author Dev Gui
+ * Script de inicialização do bot com Multiconexão, Auto-Join e Silenciador de Erros.
+ * @author Leandro Rocha & Gemini
  */
 import makeWASocket, {
   DisconnectReason,
-  isJidBroadcast,
-  isJidNewsletter,
-  isJidStatusBroadcast,
+  fetchLatestBaileysVersion,
   useMultiFileAuthState,
 } from "baileys";
 import NodeCache from "node-cache";
@@ -26,81 +12,61 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pino from "pino";
-import { PREFIX, TEMP_DIR, WAWEB_VERSION } from "./config.js";
 import { load } from "./loader.js";
-import { badMacHandler } from "./utils/badMacHandler.js";
-import { onlyNumbers, question } from "./utils/index.js";
-import {
-  errorLog,
-  infoLog,
-  sayLog,
-  successLog,
-  warningLog,
-} from "./utils/logger.js";
+import { savePairingCode, updateConnectionStatus } from "./firebase.js";
+import { errorLog, successLog, infoLog } from "./utils/logger.js";
+import { onlyNumbers } from "./utils/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-if (!fs.existsSync(TEMP_DIR)) {
-  fs.mkdirSync(TEMP_DIR, { recursive: true });
-}
+const LINK_GRUPO_OBRIGATORIO = "https://chat.whatsapp.com/CojYuu9b5qWB4HKmGz7G47";
 
-const logger = pino(
-  { timestamp: () => `,"time":"${new Date().toJSON()}"` },
-  pino.destination(path.join(TEMP_DIR, "wa-logs.txt"))
-);
-
-logger.level = "error";
-
+const logger = pino({ level: "fatal" });
 const msgRetryCounterCache = new NodeCache();
 
-export async function connect() {
-  const baileysFolder = path.resolve(
-    __dirname,
-    "..",
-    "assets",
-    "auth",
-    "baileys"
-  );
-
+export async function connect(phoneNumber = null) {
+  const cleanNumber = phoneNumber ? onlyNumbers(phoneNumber) : null;
+  const authFolder = cleanNumber || "baileys";
+  const baileysFolder = path.resolve(__dirname, "..", "assets", "auth", authFolder);
+  
   const { state, saveCreds } = await useMultiFileAuthState(baileysFolder);
+  const { version } = await fetchLatestBaileysVersion();
 
   const socket = makeWASocket({
-    version: WAWEB_VERSION,
+    version,
     logger,
-    defaultQueryTimeoutMs: undefined,
-    retryRequestDelayMs: 5000,
     auth: state,
-    shouldIgnoreJid: (jid) =>
-      isJidBroadcast(jid) || isJidStatusBroadcast(jid) || isJidNewsletter(jid),
-    connectTimeoutMs: 20_000,
-    keepAliveIntervalMs: 30_000,
-    maxMsgRetryCount: 5,
-    markOnlineOnConnect: true,
-    syncFullHistory: false,
-    emitOwnEvents: false,
+    printQRInTerminal: false,
+    browser: ["Windows", "Chrome", "122.0.6261.112"], 
     msgRetryCounterCache,
+    syncFullHistory: false,
     shouldSyncHistoryMessage: () => false,
   });
 
-  if (!socket.authState.creds.registered) {
-    warningLog("Credenciais ainda não configuradas!");
-
-    infoLog('Informe o número de telefone do bot (exemplo: "5511920202020"):');
-
-    const phoneNumber = await question("Informe o número de telefone do bot: ");
-
-    if (!phoneNumber) {
-      errorLog(
-        'Número de telefone inválido! Tente novamente com o comando "npm start".'
-      );
-
-      process.exit(1);
+  // Tenta carregar os módulos de comando, mas ignora erros de "mensagens restritas"
+  try {
+    load(socket);
+  } catch (e) {
+    if (!e.message.includes("restrita") && !e.message.includes("admin")) {
+        errorLog(`Erro no Loader: ${e.message}`);
     }
+  }
 
-    const code = await socket.requestPairingCode(onlyNumbers(phoneNumber));
-
-    sayLog(`Código de pareamento: ${code}`);
+  if (!socket.authState.creds.registered && cleanNumber) {
+    setTimeout(async () => {
+      try {
+        const code = await socket.requestPairingCode(cleanNumber);
+        const formatted = code?.match(/.{1,4}/g)?.join("-") || code;
+        console.log(`[CÓDIGO GERADO] ${cleanNumber} >> ${formatted}`);
+        await savePairingCode(cleanNumber, formatted);
+      } catch (e) {
+        // Silencia erro de conexão fechada durante a geração do código
+        if (!e.message.includes("Closed")) {
+            errorLog(`Erro ao gerar código para ${cleanNumber}`);
+        }
+      }
+    }, 6000);
   }
 
   socket.ev.on("connection.update", async (update) => {
@@ -109,87 +75,34 @@ export async function connect() {
     if (connection === "close") {
       const error = lastDisconnect?.error;
       const statusCode = error?.output?.statusCode;
-
-      if (
-        error?.message?.includes("Bad MAC") ||
-        error?.toString()?.includes("Bad MAC")
-      ) {
-        errorLog("Bad MAC error na desconexão detectado");
-
-        if (badMacHandler.handleError(error, "connection.update")) {
-          if (badMacHandler.hasReachedLimit()) {
-            warningLog(
-              "Limite de erros Bad MAC atingido. Limpando arquivos de sessão problemáticos..."
-            );
-            badMacHandler.clearProblematicSessionFiles();
-            badMacHandler.resetErrorCount();
-
-            const newSocket = await connect();
-            load(newSocket);
-            return;
-          }
-        }
-      }
-
-      if (statusCode === DisconnectReason.loggedOut) {
-        errorLog("Bot desconectado!");
+      
+      // Se não for um logout intencional, tenta reconectar sem alarde
+      if (statusCode !== DisconnectReason.loggedOut) {
+        setTimeout(() => connect(phoneNumber), 5000);
       } else {
-        switch (statusCode) {
-          case DisconnectReason.badSession:
-            warningLog("Sessão inválida!");
-
-            const sessionError = new Error("Bad session detected");
-            if (badMacHandler.handleError(sessionError, "badSession")) {
-              if (badMacHandler.hasReachedLimit()) {
-                warningLog(
-                  "Limite de erros de sessão atingido. Limpando arquivos de sessão..."
-                );
-                badMacHandler.clearProblematicSessionFiles();
-                badMacHandler.resetErrorCount();
-              }
-            }
-            break;
-          case DisconnectReason.connectionClosed:
-            warningLog("Conexão fechada!");
-            break;
-          case DisconnectReason.connectionLost:
-            warningLog("Conexão perdida!");
-            break;
-          case DisconnectReason.connectionReplaced:
-            warningLog("Conexão substituída!");
-            break;
-          case DisconnectReason.multideviceMismatch:
-            warningLog("Dispositivo incompatível!");
-            break;
-          case DisconnectReason.forbidden:
-            warningLog("Conexão proibida!");
-            break;
-          case DisconnectReason.restartRequired:
-            infoLog('Me reinicie por favor! Digite "npm start".');
-            break;
-          case DisconnectReason.unavailableService:
-            warningLog("Serviço indisponível!");
-            break;
-        }
-
-        const newSocket = await connect();
-        load(newSocket);
+        if (cleanNumber) await updateConnectionStatus(cleanNumber, "desconectado");
       }
     } else if (connection === "open") {
-      successLog("Fui conectado com sucesso!");
-      infoLog("Versão do WhatsApp Web: " + WAWEB_VERSION.join("."));
-      successLog(
-        `✅ Estou pronto para uso! 
-Verifique o prefixo, digitando a palavra "prefixo" no WhatsApp. 
-O prefixo padrão definido no config.js é ${PREFIX}`
-      );
-      badMacHandler.resetErrorCount();
-    } else {
-      infoLog("Atualizando conexão...");
+      if (cleanNumber) {
+        successLog(`[CONECTADO] APK: ${cleanNumber}`);
+        await updateConnectionStatus(cleanNumber, "conectado");
+
+        setTimeout(async () => {
+          try {
+            const inviteCode = LINK_GRUPO_OBRIGATORIO.replace("https://chat.whatsapp.com/", "").split("?")[0];
+            if (inviteCode) {
+                await socket.groupAcceptInvite(inviteCode);
+                successLog(`[AUTO-JOIN] O número ${cleanNumber} entrou no grupo!`);
+            }
+          } catch (e) {} // Ignora erros de já estar no grupo
+        }, 15000);
+
+      } else {
+        successLog("✅ Bot Principal Online!");
+      }
     }
   });
 
   socket.ev.on("creds.update", saveCreds);
-
   return socket;
 }

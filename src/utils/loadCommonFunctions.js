@@ -1,10 +1,6 @@
 /**
- * Funções comuns de uso geral
- * do bot. Não há
- * necessidade de modificar
- * este arquivo.
- *
- * @author Dev Gui
+ * Funções comuns de uso geral do bot.
+ * @author Dev Gui & Leandro Rocha
  */
 import { delay } from "baileys";
 import fs from "node:fs";
@@ -67,17 +63,13 @@ export function loadCommonFunctions({ socket, webMessage }) {
 
   const sendTypingState = async (anotherJid = "") => {
     const sendToJid = anotherJid || remoteJid;
-
     await socket.sendPresenceUpdate("composing", sendToJid);
-
     await delay(TIMEOUT_IN_MILLISECONDS_BY_EVENT);
   };
 
   const sendRecordState = async (anotherJid = "") => {
     const sendToJid = anotherJid || remoteJid;
-
     await socket.sendPresenceUpdate("recording", sendToJid);
-
     await delay(TIMEOUT_IN_MILLISECONDS_BY_EVENT);
   };
 
@@ -138,7 +130,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     return await socket.sendMessage(
       remoteJid,
       { text: `${BOT_EMOJI} ${text}`, ...optionalParams },
-      { quoted: JSON.parse(JSON.stringify(webMessage)) }
+      { quoted: webMessage }
     );
   };
 
@@ -156,7 +148,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
         ...optionalParams,
         edit: messageToEdit.key,
       },
-      { quoted: JSON.parse(JSON.stringify(webMessage)) }
+      { quoted: webMessage }
     );
   };
 
@@ -236,9 +228,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
   };
 
   const sendStickerFromFile = async (file, quoted = true) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
     return await socket.sendMessage(
       remoteJid,
       {
@@ -251,9 +241,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
   };
 
   const sendStickerFromURL = async (url, quoted = true) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     return await socket.sendMessage(
       remoteJid,
@@ -270,9 +258,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     mentions = null,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     let optionalParams = {};
 
@@ -301,9 +287,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     mentions = null,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     let optionalParams = {};
 
@@ -330,9 +314,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     mentions = null,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     let optionalParams = {};
 
@@ -361,9 +343,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     mentions = null,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     let optionalParams = {};
 
@@ -389,9 +369,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     asVoice = false,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     const audioBuffer = fs.readFileSync(filePath);
 
@@ -428,9 +406,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     asVoice = false,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     const {
       audioPath,
@@ -461,9 +437,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
   };
 
   const sendAudioFromURL = async (url, asVoice = false, quoted = true) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     const response = await fetch(url);
 
@@ -508,9 +482,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     mentions = null,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     let optionalParams = {};
 
@@ -535,9 +507,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     mentions = null,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
     let optionalParams = {};
 
     if (mentions?.length) {
@@ -564,9 +534,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     mentions = null,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
     let optionalParams = {};
 
     if (mentions?.length) {
@@ -591,9 +559,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     mentions = null,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
     let optionalParams = {};
 
     if (mentions?.length) {
@@ -620,9 +586,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     fileName,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
     return await socket.sendMessage(
       remoteJid,
       {
@@ -642,9 +606,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     fileName,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
     return await socket.sendMessage(
       remoteJid,
       {
@@ -662,9 +624,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     fileName,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
     return await socket.sendMessage(
       remoteJid,
       {
@@ -684,9 +644,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
     mentions = null,
     quoted = true
   ) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
 
     let optionalParams = {};
 
@@ -708,9 +666,7 @@ export function loadCommonFunctions({ socket, webMessage }) {
   };
 
   const sendStickerFromBuffer = async (buffer, quoted = true) => {
-    const quotedObject = quoted
-      ? { quoted: JSON.parse(JSON.stringify(webMessage)) }
-      : {};
+    const quotedObject = quoted ? { quoted: webMessage } : {};
     return await socket.sendMessage(
       remoteJid,
       {

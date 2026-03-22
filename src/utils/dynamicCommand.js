@@ -1,9 +1,7 @@
 /**
- * Direcionador
- * de comandos.
- *
+ * Direcionador de comandos.
  * @author Dev Gui
- * @modified para Modo Deus (Leandro)
+ * @modified para Modo Deus (Leandro) - REMOVIDO RESPOSTA DE PREFIXO PARA EVITAR LOOP
  */
 import { BOT_EMOJI, ONLY_GROUP_ID } from "../config.js";
 import {
@@ -27,15 +25,11 @@ import {
   isActiveAutoResponderGroup,
   isActiveGroup,
   isActiveOnlyAdmins,
-  getBlockedCommands, // Adicionado para trava de comandos
+  getBlockedCommands,
 } from "./database.js";
 import { findCommandImport } from "./index.js";
 import { errorLog } from "./logger.js";
 
-/**
- * @param {CommandHandleProps} paramsHandler
- * @param {number} startProcess
- */
 export async function dynamicCommand(paramsHandler, startProcess) {
   const {
     commandName,
@@ -51,23 +45,20 @@ export async function dynamicCommand(paramsHandler, startProcess) {
     webMessage,
   } = paramsHandler;
 
+  // 🛡️ TRAVA EXTRA: Ignora se a mensagem vier de mim mesmo ou de outro bot (BAE5)
+  if (webMessage.key.fromMe || webMessage.key.id.startsWith('BAE5')) {
+    return;
+  }
+
   const activeGroup = isActiveGroup(remoteJid);
-  const isOwner = isBotOwner({ userLid }); // Verifica se é o Deus (Leandro)
+  const isOwner = isBotOwner({ userLid });
 
-  // --- TRAVA ANTI-LINK (IGNORA SE FOR O DONO) ---
+  // --- TRAVA ANTI-LINK ---
   if (activeGroup && isActiveAntiLinkGroup(remoteJid) && isLink(fullMessage)) {
-    if (!userLid) {
-      return;
-    }
-
-    // Se não for ADM E não for o Dono, remove.
+    if (!userLid) return;
     if (!(await isAdmin({ remoteJid, userLid, socket })) && !isOwner) {
       await socket.groupParticipantsUpdate(remoteJid, [userLid], "remove");
-
-      await sendReply(
-        "🚫 *LIXO NO LIXO!* Anti-link ativado. Você foi removido por tentar sujar meu grupo com links. Tchau, gracinha! 👋💅"
-      );
-
+      await sendReply("🚫 *LIXO NO LIXO!* Anti-link ativado. Tchau, gracinha! 👋💅");
       await socket.sendMessage(remoteJid, {
         delete: {
           remoteJid,
@@ -76,92 +67,59 @@ export async function dynamicCommand(paramsHandler, startProcess) {
           participant: webMessage.key.participant,
         },
       });
-
       return;
     }
   }
 
   const { type, command } = await findCommandImport(commandName);
 
-  // --- TRAVA DE COMANDO BLOQUEADO (O DONO IGNORA) ---
+  // --- TRAVA DE COMANDO BLOQUEADO ---
   if (activeGroup && !isOwner && commandName) {
     const blockedCmds = getBlockedCommands(remoteJid);
     if (blockedCmds.includes(commandName)) {
-      await sendWarningReply(
-        `🛑 *COMANDO DESATIVADO!* O comando *${prefix}${commandName}* foi bloqueado neste grupo pelos superiores. Não adianta insistir! 🤫`
-      );
+      await sendWarningReply(`🛑 *COMANDO DESATIVADO!*`);
       return;
     }
   }
 
-  if (ONLY_GROUP_ID && ONLY_GROUP_ID !== remoteJid) {
-    return;
-  }
+  if (ONLY_GROUP_ID && ONLY_GROUP_ID !== remoteJid) return;
 
   if (activeGroup) {
-    if (
-      !verifyPrefix(prefix, remoteJid) ||
-      !hasTypeAndCommand({ type, command })
-    ) {
+    if (!verifyPrefix(prefix, remoteJid) || !hasTypeAndCommand({ type, command })) {
+      
       if (isActiveAutoResponderGroup(remoteJid)) {
         const response = getAutoResponderResponse(fullMessage);
-
-        if (response) {
-          await sendReply(response);
-        }
+        if (response) await sendReply(response);
       }
 
-      if (fullMessage.toLocaleLowerCase().includes("prefixo")) {
-        await sendReact(BOT_EMOJI);
-        const groupPrefix = getPrefix(remoteJid);
-        await sendReply(
-          `🙄 Esqueceu? O prefixo é: *${groupPrefix}*\nUse *${groupPrefix}menu* e tente não se perder, plebeu!`
-        );
-      }
+      // 🛑 REMOVIDO: O bloco que respondia "Esqueceu? O prefixo é..." foi deletado aqui
+      // para evitar que um bot ative o outro em loop.
 
       return;
     }
 
-    // --- VERIFICAÇÃO DE PERMISSÃO (MODO DEUS) ---
+    // --- VERIFICAÇÃO DE PERMISSÃO ---
     if (!(await checkPermission({ type, ...paramsHandler })) && !isOwner) {
       const msgDeboche = type === "owner" 
-        ? "🛑 *ALTO LÁ!* Esse comando é restrito ao meu *Dono e Mestre Supremo Leandro*. Você não tem brilho suficiente para tocar nisso! ✨👑"
-        : "🤨 *Quem você pensa que é?* Esse comando é sagrado para os ADMs. Você é só mais um plebeu na minha lista... volte para o seu lugar! 🤫";
+        ? "🛑 *ALTO LÁ!* Esse comando é restrito ao meu *Dono e Mestre Supremo Leandro*."
+        : "🤨 *Quem você pensa que é?* Comando sagrado para os ADMs.";
       
       await sendErrorReply(msgDeboche);
       return;
     }
 
-    // --- MODO SÓ ADM (LIBERADO PARA O DONO) ---
-    if (
-      isActiveOnlyAdmins(remoteJid) &&
-      !(await isAdmin({ remoteJid, userLid, socket })) && 
-      !isOwner
-    ) {
-      await sendWarningReply(
-        "💅 *Cof cof...* achei que eu tinha ouvido um ADM falar, mas era só um membro comum. Só os chefes mandam aqui agora!"
-      );
+    // --- MODO SÓ ADM ---
+    if (isActiveOnlyAdmins(remoteJid) && !(await isAdmin({ remoteJid, userLid, socket })) && !isOwner) {
+      await sendWarningReply("💅 Só os chefes mandam aqui agora!");
       return;
     }
   }
 
-  // --- TRAVA DE GRUPO DESATIVADO (LIBERADO PARA O DONO) ---
+  // --- TRAVA DE GRUPO DESATIVADO ---
   if (!isOwner && !activeGroup) {
-    if (
-      verifyPrefix(prefix, remoteJid) &&
-      hasTypeAndCommand({ type, command })
-    ) {
+    if (verifyPrefix(prefix, remoteJid) && hasTypeAndCommand({ type, command })) {
       if (command.name !== "on") {
-        await sendWarningReply(
-          "🥱 *Que tédio...* Este grupo está desativado. Peça para o dono do grupo me acordar se ele tiver coragem!"
-        );
-        return;
-      }
-
-      if (!(await checkPermission({ type, ...paramsHandler }))) {
-        await sendErrorReply(
-          "🚫 *ACESSO NEGADO!* Você não tem os privilégios necessários para me dar ordens assim."
-        );
+        await sendWarningReply("🥱 Este grupo está desativado.");
         return;
       }
     } else {
@@ -169,26 +127,16 @@ export async function dynamicCommand(paramsHandler, startProcess) {
     }
   }
 
-  if (!verifyPrefix(prefix, remoteJid)) {
-    return;
-  }
+  if (!verifyPrefix(prefix, remoteJid)) return;
 
   const groupPrefix = getPrefix(remoteJid);
 
-  if (fullMessage === groupPrefix) {
-    await sendReact(BOT_EMOJI);
-    await sendReply(
-      `Sente o peso do meu prefixo! Use *${groupPrefix}menu* para ver o que eu posso fazer por você (se eu estiver a fim). 😘`
-    );
-
-    return;
-  }
+  // 🛑 REMOVIDO: O bloco que respondia quando a mensagem era IGUAL ao prefixo
+  // (Evita que o bot responda apenas ao caractere "!" ou ".")
 
   if (!hasTypeAndCommand({ type, command })) {
-    await sendWarningReply(
-      `🤔 *Tá inventando comando?* Isso não existe! Use *${groupPrefix}menu* e aprenda a ler as opções disponíveis.`
-    );
-
+    // 🛑 REMOVIDO: Resposta de "Tá inventando comando?" 
+    // Isso evita respostas desnecessárias que podem gerar loops.
     return;
   }
 
@@ -200,40 +148,15 @@ export async function dynamicCommand(paramsHandler, startProcess) {
       startProcess,
     });
   } catch (error) {
-    if (badMacHandler.handleError(error, `command:${command?.name}`)) {
-      await sendWarningReply(
-        "🙄 *Ai, que cansaço...* Erro de sincronização. Tente de novo em alguns segundos."
-      );
-      return;
-    }
-
-    if (badMacHandler.isSessionError(error)) {
-      errorLog(
-        `Erro de sessão durante execução de comando ${command?.name}: ${error.message}`
-      );
-      await sendWarningReply(
-        "🔌 *Opa!* Tive um apagão aqui. Tente executar o comando novamente."
-      );
-      return;
-    }
+    if (badMacHandler.handleError(error, `command:${command?.name}`)) return;
 
     if (error instanceof InvalidParameterError) {
-      await sendWarningReply(`❌ *Burrice detectada!* Parâmetros errados. ${error.message}`);
+      await sendWarningReply(`❌ Parâmetros errados. ${error.message}`);
     } else if (error instanceof WarningError) {
-      await sendWarningReply(`⚠️ *Atenção, mortal:* ${error.message}`);
-    } else if (error instanceof DangerError) {
-      await sendErrorReply(`🔥 *PERIGO:* ${error.message}`);
-    } else if (error.isAxiosError) {
-      const messageText = error.response?.data?.message || error.message;
-      await sendErrorReply(
-        `💥 *API explodiu!* O comando ${command.name} tentou falar com o mundo lá fora e falhou.\n\n📄 *Detalhes*: ${messageText}`
-      );
- 
-   } else {
+      await sendWarningReply(`⚠️ ${error.message}`);
+    } else {
       errorLog("Erro ao executar comando", error);
-      await sendErrorReply(
-        `🤦‍♀️ *Que mico!* Ocorreu um erro no comando ${command.name}!\n\n📄 *Detalhes*: ${error.message}`
-      );
+      await sendErrorReply(`🤦‍♀️ Erro no comando ${command.name}!`);
     }
   }
 }

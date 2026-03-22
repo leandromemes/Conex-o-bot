@@ -4,6 +4,13 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// --- CONFIGURAÇÕES DO FIREBASE (MULTICONEXÃO) ---
+// O caminho para o seu arquivo JSON de conta de serviço
+export const FIREBASE_ADMIN_CREDENTIALS = path.resolve(__dirname, "..", "cybersoberano-firebase-adminsdk-fbsvc-70123b8845.json");
+// URL do seu Database (ex: https://seu-projeto.firebaseio.com)
+export const FIREBASE_DATABASE_URL = "https://cybersoberano-default-rtdb.firebaseio.com"; 
+// ------------------------------------------------
+
 // Prefixo padrão dos comandos.
 export const PREFIX = "!";
 

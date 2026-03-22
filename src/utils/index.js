@@ -1,7 +1,7 @@
 /**
  * Funções diversas.
  *
- * @author Dev Gui
+ * @author Dev Gui & Leandro Rocha
  */
 import axios from "axios";
 import { delay, downloadContentFromMessage } from "baileys";
@@ -24,19 +24,7 @@ export function question(message) {
 }
 
 export function extractDataFromMessage(webMessage) {
-  const textMessage = webMessage.message?.conversation;
-  const extendedTextMessage = webMessage.message?.extendedTextMessage;
-  const extendedTextMessageText = extendedTextMessage?.text;
-  const imageTextMessage = webMessage.message?.imageMessage?.caption;
-  const videoTextMessage = webMessage.message?.videoMessage?.caption;
-
-  const fullMessage =
-    textMessage ||
-    extendedTextMessageText ||
-    imageTextMessage ||
-    videoTextMessage;
-
-  if (!fullMessage) {
+  if (!webMessage?.message) {
     return {
       args: [],
       commandName: null,
@@ -44,11 +32,27 @@ export function extractDataFromMessage(webMessage) {
       fullMessage: null,
       isReply: false,
       prefix: null,
-      remoteJid: null,
+      remoteJid: webMessage?.key?.remoteJid || null,
       replyLid: null,
       userLid: null,
       replyText: null,
     };
+  }
+
+  const textMessage = webMessage.message?.conversation;
+  const extendedTextMessage = webMessage.message?.extendedTextMessage;
+  const extendedTextMessageText = extendedTextMessage?.text;
+  const imageTextMessage = webMessage.message?.imageMessage?.caption;
+  const videoTextMessage = webMessage.message?.videoMessage?.caption;
+
+  let fullMessage =
+    textMessage ||
+    extendedTextMessageText ||
+    imageTextMessage ||
+    videoTextMessage;
+
+  if (!fullMessage) {
+    fullMessage = "#auto-command";
   }
 
   const isReply =
@@ -70,9 +74,10 @@ export function extractDataFromMessage(webMessage) {
 
   const replyText = replyTextType1 || replyTextType2 || replyTextType3 || "";
 
-  const userLid = webMessage?.key?.participant?.replace(
+  // Correção para identificar o usuário corretamente em multiconexão
+  const userLid = (webMessage?.key?.participant || webMessage?.key?.remoteJid)?.replace(
     /:[0-9][0-9]|:[0-9]/g,
-    ""
+    "",
   );
 
   const [command, ...args] = fullMessage.split(" ");
@@ -106,12 +111,12 @@ export function splitByCharacters(str, characters) {
 
 export function formatCommand(text) {
   return onlyLettersAndNumbers(
-    removeAccentsAndSpecialCharacters(text.toLocaleLowerCase().trim())
+    removeAccentsAndSpecialCharacters(text.toLocaleLowerCase().trim()),
   );
 }
 
 export function isGroup(remoteJid) {
-  return remoteJid.endsWith("@g.us");
+  return remoteJid?.endsWith("@g.us");
 }
 
 export function onlyLettersAndNumbers(text) {
@@ -165,8 +170,10 @@ export async function download(webMessage, fileName, context, extension) {
   return filePath;
 }
 
-function readDirectoryRecursive(dir) {
+export function readDirectoryRecursive(dir) {
   const results = [];
+  if (!fs.existsSync(dir)) return results;
+
   const list = fs.readdirSync(dir, { withFileTypes: true });
 
   for (const item of list) {
@@ -198,10 +205,6 @@ export async function findCommandImport(commandName) {
     try {
       const targetCommand = commands.find((cmd) => {
         if (!cmd?.commands || !Array.isArray(cmd.commands)) {
-          errorLog(
-            `Erro no comando do tipo "${type}": A propriedade "commands" precisa existir ser um ["array"] com os nomes dos comandos! Arquivo errado: ${cmd.name}.js`
-          );
-
           return false;
         }
 
@@ -227,6 +230,8 @@ export async function findCommandImport(commandName) {
 }
 
 export async function readCommandImports() {
+  if (!fs.existsSync(COMMANDS_DIR)) return {};
+
   const subdirectories = fs
     .readdirSync(COMMANDS_DIR, { withFileTypes: true })
     .filter((directory) => directory.isDirectory())
@@ -241,18 +246,17 @@ export async function readCommandImports() {
       const files = await Promise.all(
         readDirectoryRecursive(subdirectoryPath).map(async (filePath) => {
           try {
-            // A ÚNICA MUDANÇA É AQUI: Adicionamos path.resolve para garantir o caminho no Windows
             const module = await import(pathToFileURL(path.resolve(filePath)).href);
             return module.default ?? module;
           } catch (err) {
             console.error(`Erro ao importar ${filePath}:`, err);
             return null;
           }
-        })
+        }),
       );
 
       commandImports[subdir] = files.filter(Boolean);
-    })
+    }),
   );
 
   return commandImports;
@@ -262,6 +266,10 @@ export const onlyNumbers = (text) => text.replace(/[^0-9]/g, "");
 
 export function toUserLid(value) {
   return `${onlyNumbers(value)}@lid`;
+}
+
+export function toUserJid(value) {
+  return `${onlyNumbers(value)}@s.whatsapp.net`;
 }
 
 export function getBuffer(url, options) {
@@ -320,14 +328,14 @@ export async function ajustAudioByBuffer(audioBuffer, isPtt = true) {
   return new Promise((resolve, reject) => {
     const tempPath = path.resolve(
       TEMP_DIR,
-      getRandomName(isPtt ? "ogg" : "mp3")
+      getRandomName(isPtt ? "ogg" : "mp3"),
     );
 
     fs.writeFileSync(tempPath, audioBuffer);
 
     const outputPath = path.resolve(
       TEMP_DIR,
-      getRandomName(isPtt ? "ogg" : "mp3")
+      getRandomName(isPtt ? "ogg" : "mp3"),
     );
 
     const command = isPtt
@@ -370,7 +378,7 @@ export async function getImageBuffer(url, options = {}) {
 
     if (!response.ok) {
       throw new Error(
-        `Falha ao obter imagem: ${response.status} ${response.statusText}`
+        `Falha ao obter imagem: ${response.status} ${response.statusText}`,
       );
     }
 
@@ -398,15 +406,17 @@ export function isAtLeastMinutesInPast(timestamp, minimumMinutes = 5) {
   return diffInMinutes >= minimumMinutes;
 }
 
-export function getLastTimestampCreds() {
-  const credsJson = JSON.parse(
-    fs.readFileSync(
-      path.resolve(ASSETS_DIR, "auth", "baileys", "creds.json"),
-      "utf-8"
-    )
-  );
+// CORREÇÃO MULTICONEXÃO: Caminho dinâmico para as credenciais de cada bot
+export function getLastTimestampCreds(sessionId = "baileys") {
+  try {
+    const credsPath = path.resolve(ASSETS_DIR, "auth", sessionId, "creds.json");
+    if (!fs.existsSync(credsPath)) return 0;
 
-  return credsJson.lastAccountSyncTimestamp;
+    const credsJson = JSON.parse(fs.readFileSync(credsPath, "utf-8"));
+    return credsJson.lastAccountSyncTimestamp || 0;
+  } catch (e) {
+    return 0;
+  }
 }
 
 export function extractUserLid(data) {

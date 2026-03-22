@@ -1,8 +1,7 @@
 /**
- * Evento chamado quando uma mensagem
- * é enviada para o grupo do WhatsApp
- *
- * @author Dev Gui
+ * Evento chamado quando uma mensagem é recebida
+ * Otimizado para Multiconexão e Terminal Limpo
+ * By: Gemini AI & Leandro Rocha
  */
 import { DEVELOPER_MODE } from "../config.js";
 import { badMacHandler } from "../utils/badMacHandler.js";
@@ -21,89 +20,82 @@ import { messageHandler } from "./messageHandler.js";
 import { onGroupParticipantsUpdate } from "./onGroupParticipantsUpdate.js";
 
 export async function onMessagesUpsert({ socket, messages, startProcess }) {
-  if (!messages.length) {
-    return;
-  }
+  if (!messages || !messages.length) return;
 
   for (const webMessage of messages) {
+    // 1. Filtro Anti-Crash e Anti-Status
+    if (!webMessage?.message || webMessage.key.remoteJid === 'status@broadcast') continue;
+
+    // 🛑 [TRAVA ANTI-LOOP] 🛑
+    // Se a mensagem veio do próprio bot (fromMe: true), ignoramos completamente.
+    // Isso impede que o bot responda a si mesmo ou que outros bots entrem em loop.
+    if (webMessage.key.fromMe) continue;
+
     if (DEVELOPER_MODE) {
-      infoLog(
-        `\n\n⪨========== [ MENSAGEM RECEBIDA ] ==========⪩ \n\n${JSON.stringify(
-          messages,
-          null,
-          2
-        )}`
-      );
+      infoLog(`📩 Mensagem recebida de: ${webMessage.key.remoteJid}`);
     }
 
     try {
       const timestamp = webMessage.messageTimestamp;
+      const ts = typeof timestamp === 'object' ? (timestamp.low || timestamp) : timestamp;
+      
+      // 2. Ignora mensagens antigas
+      if (isAtLeastMinutesInPast(ts)) continue;
 
-      if (webMessage?.message) {
-        messageHandler(socket, webMessage);
-      }
+      // Importante: Passando o socket da instância atual para o handler
+      messageHandler(socket, webMessage);
 
-      if (isAtLeastMinutesInPast(timestamp)) {
+      // 3. Trata entrada e saída de membros
+      if (webMessage.messageStubType && isAddOrLeave.includes(webMessage.messageStubType)) {
+        let action = webMessage.messageStubType === GROUP_PARTICIPANT_ADD ? "add" : "remove";
+        const participant = webMessage.messageStubParameters?.[0];
+
+        if (participant) {
+            await customMiddleware({
+              socket,
+              webMessage,
+              type: "participant",
+              action,
+              data: participant,
+              commonFunctions: null,
+            });
+
+            await onGroupParticipantsUpdate({
+              data: participant,
+              remoteJid: webMessage.key.remoteJid,
+              socket,
+              action,
+            });
+        }
         continue;
       }
 
-      if (isAddOrLeave.includes(webMessage.messageStubType)) {
-        let action = "";
-        if (webMessage.messageStubType === GROUP_PARTICIPANT_ADD) {
-          action = "add";
-        } else if (webMessage.messageStubType === GROUP_PARTICIPANT_LEAVE) {
-          action = "remove";
-        }
-
-        await customMiddleware({
-          socket,
-          webMessage,
-          type: "participant",
-          action,
-          data: webMessage.messageStubParameters[0],
-          commonFunctions: null,
-        });
-
-        await onGroupParticipantsUpdate({
-          data: webMessage.messageStubParameters[0],
-          remoteJid: webMessage.key.remoteJid,
-          socket,
-          action,
-        });
-
-        return;
-      }
-      if (
-        checkIfMemberIsMuted(
-          webMessage?.key?.remoteJid,
-          webMessage?.key?.participant?.replace(/:[0-9][0-9]|:[0-9]/g, "")
-        )
-      ) {
+      // 4. Verifica Mute
+      const jidLimpo = (webMessage?.key?.participant || webMessage?.key?.remoteJid)?.replace(/:[0-9][0-9]|:[0-9]/g, "");
+      if (jidLimpo && checkIfMemberIsMuted(webMessage?.key?.remoteJid, jidLimpo)) {
         try {
-          const { id, remoteJid, participant } = webMessage.key;
-
-          const deleteKey = {
-            remoteJid,
-            fromMe: false,
-            id,
-            participant,
-          };
-
-          await socket.sendMessage(remoteJid, { delete: deleteKey });
-        } catch (error) {
-          errorLog(
-            `Erro ao deletar mensagem de membro silenciado, provavelmente eu não sou administrador do grupo! ${error.message}`
-          );
-        }
-
-        return;
-      }
-
-      const commonFunctions = loadCommonFunctions({ socket, webMessage });
-
-      if (!commonFunctions) {
+          await socket.sendMessage(webMessage.key.remoteJid, { delete: webMessage.key });
+        } catch (e) {}
         continue;
       }
+
+      // 5. Verificação de conteúdo
+      const hasContent = !!(
+        webMessage.message.conversation ||
+        webMessage.message.extendedTextMessage ||
+        webMessage.message.imageMessage ||
+        webMessage.message.videoMessage ||
+        webMessage.message.buttonsResponseMessage ||
+        webMessage.message.templateButtonReplyMessage ||
+        webMessage.message.listResponseMessage
+      );
+
+      if (!hasContent) continue;
+
+      // --- PROCESSAMENTO DE COMANDOS ---
+      const commonFunctions = loadCommonFunctions({ socket, webMessage });
+      
+      if (!commonFunctions) continue;
 
       await customMiddleware({
         socket,
@@ -112,21 +104,21 @@ export async function onMessagesUpsert({ socket, messages, startProcess }) {
         commonFunctions,
       });
 
-      await dynamicCommand(commonFunctions, startProcess);
+      // 6. Execução do comando dinâmico
+      await dynamicCommand(commonFunctions, startProcess).catch(err => {
+          const msg = err.message || "";
+          const isSilent = ["commands", "undefined", "rate-overlimit", "isZero"].some(term => msg.includes(term));
+          if (!isSilent) {
+              errorLog(`[COMANDO]: ${msg}`);
+          }
+      });
+
     } catch (error) {
-      if (badMacHandler.handleError(error, "message-processing")) {
-        continue;
+      if (badMacHandler.handleError(error, "message-processing")) continue;
+      const errMsg = error.message || "";
+      if (!errMsg.includes("rate-overlimit") && !errMsg.includes("Connection Closed")) {
+        errorLog(`[ERRO MENSAGEM]: ${errMsg}`);
       }
-
-      if (badMacHandler.isSessionError(error)) {
-        errorLog(`Erro de sessão ao processar mensagem: ${error.message}`);
-        continue;
-      }
-
-      errorLog(
-        `Erro ao processar mensagem: ${error.message} | Stack: ${error.stack}`
-      );
-
       continue;
     }
   }
